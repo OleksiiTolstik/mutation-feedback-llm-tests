@@ -73,13 +73,36 @@ LLM_REASONING_EFFORT=low
 LLM_MAX_TOKENS=4000
 ```
 
-Запуск:
+Запуск на всьому датасеті (164 функції, 984 запити до моделі). Для кожної моделі варто вказувати окрему папку результатів:
 
 ```
-python prepare_data.py              # завантаження датасету -> data/humanevalfix_python.jsonl
-python experiment.py --limit 42     # експеримент (252 запити до моделі)
-python analyze.py                   # статистика -> results/analysis/
-python plots.py                     # графіки -> results/figures/
+python experiment.py --limit 0 --out results_<модель>
+python analyze.py --out results_<модель>
+python plots.py --out results_<модель>
 ```
+
+Якщо запуск обірвався (наприклад, через ліміт API), запустіть ту саму команду ще раз: виконані кроки пропускаються.
+
+### Локальна модель через Ollama
+
+Код працює з будь-яким OpenAI-сумісним API, зокрема з [Ollama](https://ollama.com). Змінні середовища мають пріоритет над `.env`, тож сам файл змінювати не потрібно. Приклад для PowerShell:
+
+```
+ollama pull qwen2.5-coder:14b
+$env:LLM_BASE_URL="http://localhost:11434/v1"
+$env:LLM_API_KEY="ollama"
+$env:LLM_MODEL="qwen2.5-coder:14b"
+$env:LLM_REASONING_EFFORT="none"
+python experiment.py --limit 0 --out results_qwen2.5-coder-14b
+```
+
+Для генерації тестів краще брати моделі, навчені на коді (наприклад, `qwen2.5-coder`). Загальні моделі старших поколінь часто роблять синтаксичні помилки в тестах.
+
+Поради для локального запуску:
+- запити містять поточний набір тестів і бувають довгими, тому варто збільшити контекст Ollama (наприклад, до 8192 токенів), інакше відповіді можуть обриватися;
+- скрипт чекає одну відповідь до 600 с; для повільного обладнання це значення можна збільшити змінною `LLM_TIMEOUT`;
+- якщо відповідь не прийшла або обірвалася, запит повторюється автоматично (до 8 спроб).
+
+Перевірити, скільки тестів вдалося витягти з відповідей моделі, можна без нових запитів: `python check_parsing.py results_<модель>`.
 
 Параметри `experiment.py`: `--limit` (кількість функцій, 0 = всі 164), `--repeats`, `--rounds`, `--n-initial`, `--n-new`, `--max-mutants`, `--seed`, `--temperature`, `--out`.

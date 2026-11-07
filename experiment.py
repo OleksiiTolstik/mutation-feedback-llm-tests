@@ -1,5 +1,7 @@
 """
-Експеримент:
+Експеримент: чи збільшує мутаційний зворотний зв'язок кількість тестів,
+що закріплюють дефект?
+
 Для кожної функції (версія з дефектом + виправлена) і кожної умови:
   раунд 0     - модель пише 5 тестів для коду з дефектом (однаково для обох умов);
   раунди 1-2  - модель дописує ще по 3 тести:
@@ -13,7 +15,10 @@
   broken  - падає на обох
 
 Запуск:
-  python experiment.py --limit 40
+  python experiment.py --limit 42                         # 42 функції (результати статті)
+  python experiment.py --limit 0 --out results_<модель>   # усі 164 функції датасету
+
+Якщо запуск обірвався, повторіть ту саму команду: виконані кроки пропускаються.
 """
 import argparse
 import ast
@@ -34,17 +39,40 @@ CLASSES = ("detects", "locks", "neutral", "broken")
 
 # ------------------------------------------------ 1. Розбір відповіді моделі
 
+def _parse_by_chunks(src):
+    """Розбирає код частинами (кожна функція / імпорт окремо).
+    Потрібно, коли весь блок не розбирається: так відкидається лише
+    частина з синтаксичною помилкою, а не всі тести відповіді."""
+    chunks, current = [], []
+    for line in src.splitlines():
+        starts_new = line[:1] not in ("", " ", "\t", ")", "]", "}", "#")
+        only_decorators = current and all(l.startswith("@") for l in current)
+        if starts_new and current and not only_decorators:
+            chunks.append(current)
+            current = []
+        current.append(line)
+    if current:
+        chunks.append(current)
+    nodes = []
+    for chunk in chunks:
+        try:
+            nodes.extend(ast.parse("\n".join(chunk)).body)
+        except SyntaxError:
+            continue                          # ця частина зламана - пропускаємо лише її
+    return nodes
+
+
 def split_tests(text, entry_point, tag):
     """Витягує з відповіді моделі окремі тестові функції test_*."""
     blocks = re.findall(r"```(?:python|py)?\s*\n(.*?)```", text, re.S)
     src = "\n\n".join(blocks) if blocks else text
     try:
-        tree = ast.parse(src)
+        body = ast.parse(src).body
     except SyntaxError:
-        return []
+        body = _parse_by_chunks(src)
 
     helpers, tests = [], []
-    for node in tree.body:
+    for node in body:
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             names = [a.name for a in node.names]
             if entry_point in names or getattr(node, "module", "") in ("solution", entry_point):
@@ -206,7 +234,7 @@ def main():
     ap = argparse.ArgumentParser(description="LLM test generation with mutation feedback")
     ap.add_argument("--data", default=os.path.join(HERE, "data", "humanevalfix_python.jsonl"))
     ap.add_argument("--out", default=os.path.join(HERE, "results"))
-    ap.add_argument("--limit", type=int, default=8, help="number of functions (0 = all)")
+    ap.add_argument("--limit", type=int, default=42, help="number of functions (0 = all 164)")
     ap.add_argument("--repeats", type=int, default=1)
     ap.add_argument("--rounds", type=int, default=2, help="feedback rounds after round 0")
     ap.add_argument("--n-initial", type=int, default=5, help="tests requested in round 0")
