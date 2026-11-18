@@ -75,7 +75,10 @@ class LLM:
                 text = choice["message"].get("content") or ""
                 if not text.strip() and choice.get("finish_reason") == "length":
                     print("  [warning] response truncated by token limit; increase LLM_MAX_TOKENS")
-                return text, data.get("usage", {})
+                usage = dict(data.get("usage") or {})
+                # чому відповідь закінчилася: stop - модель зупинилася сама, length - обрізано лімітом
+                usage["finish_reason"] = choice.get("finish_reason")
+                return text, usage
             except urllib.error.HTTPError as e:
                 detail = e.read().decode("utf-8", "replace")[:300]
                 if e.code in (429, 500, 502, 503, 504):
