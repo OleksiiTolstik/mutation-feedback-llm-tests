@@ -1,11 +1,11 @@
 """
-Дочірній процес: для кожної версії коду (оригінал, мутанти) виконує набір тестів
-і друкує результат кожного тесту окремим рядком JSON.
-Запускається з runner.py в ізольованому режимі (python -I).
+Child process: for each version of the code (original, mutants) runs the test suite
+and prints the result of each test as a separate JSON line.
+Started by runner.py in isolated mode (python -I).
 
-Формат виводу:
-  {"c": i, "ready": true}                       - код версії i завантажено
-  {"c": i, "name": ..., "ok": ..., "err": ...}  - результат тесту
+Output format:
+  {"c": i, "ready": true}                       - code of version i is loaded
+  {"c": i, "name": ..., "ok": ..., "err": ...}  - result of one test
 """
 import json
 import sys

@@ -1,24 +1,24 @@
 """
-Експеримент: чи збільшує мутаційний зворотний зв'язок кількість тестів,
-що закріплюють дефект?
+Experiment: does mutation feedback increase the number of tests that lock in a defect?
 
-Для кожної функції (версія з дефектом + виправлена) і кожної умови:
-  раунд 0     - модель пише 5 тестів для коду з дефектом (однаково для обох умов);
-  раунди 1-2  - модель дописує ще по 3 тести:
-                  plain    - загальне прохання посилити набір;
-                  mutation - список мутантів, яких тести не виявили.
+For each function (buggy version + fixed version) and each condition:
+  round 0     - the model writes 5 tests for the buggy code (identical in both conditions);
+  rounds 1-2  - the model writes 3 more tests:
+                  plain    - a generic request to strengthen the suite;
+                  mutation - a list of mutants that the tests did not detect.
 
-Кожен тест запускається на обох версіях коду й отримує клас:
-  detects - падає на коді з дефектом, проходить на виправленому (виявляє дефект)
-  locks   - проходить на коді з дефектом, падає на виправленому (закріплює дефект)
-  neutral - проходить на обох
-  broken  - падає на обох
+Each test is run on both versions of the code and gets a class:
+  detects - fails on the buggy code, passes on the fixed code (detects the defect)
+  locks   - passes on the buggy code, fails on the fixed code (locks in the defect)
+  neutral - passes on both
+  broken  - fails on both
 
-Запуск:
-  python experiment.py --limit 42                         # 42 функції (результати статті)
-  python experiment.py --limit 0 --out results_<модель>   # усі 164 функції датасету
+Usage:
+  python experiment.py --limit 42              # 42 functions (results in the article)
+  python experiment.py --limit 0               # all 164 functions of the dataset
 
-Якщо запуск обірвався, повторіть ту саму команду: виконані кроки пропускаються.
+Results go to results/<model> unless --out is given.
+If a run is interrupted, run the same command again: completed steps are skipped.
 """
 import argparse
 import ast
@@ -26,6 +26,7 @@ import json
 import os
 import random
 import re
+import warnings
 
 import prompts
 from llm import LLM
@@ -37,12 +38,12 @@ CONDITIONS = ("plain", "mutation")
 CLASSES = ("detects", "locks", "neutral", "broken")
 
 
-# ------------------------------------------------ 1. Розбір відповіді моделі
+# ------------------------------------------------ 1. Parsing the model response
 
 def _parse_by_chunks(src):
-    """Розбирає код частинами (кожна функція / імпорт окремо).
-    Потрібно, коли весь блок не розбирається: так відкидається лише
-    частина з синтаксичною помилкою, а не всі тести відповіді."""
+    """Parses the code chunk by chunk (each function / import separately).
+    Used when the whole block does not parse: only the chunk with
+    a syntax error is dropped, not all tests of the response."""
     chunks, current = [], []
     for line in src.splitlines():
         starts_new = line[:1] not in ("", " ", "\t", ")", "]", "}", "#")
@@ -58,14 +59,15 @@ def _parse_by_chunks(src):
         try:
             nodes.extend(ast.parse("\n".join(chunk)).body)
         except SyntaxError:
-            continue                          # ця частина зламана - пропускаємо лише її
+            continue                          # this chunk is broken - skip only this one
     return nodes
 
 
 def split_tests(text, entry_point, tag):
-    """Витягує з відповіді моделі окремі тестові функції test_*."""
+    """Extracts individual test_* functions from the model response."""
     blocks = re.findall(r"```(?:python|py)?\s*\n(.*?)```", text, re.S)
     src = "\n\n".join(blocks) if blocks else text
+    warnings.filterwarnings("ignore", category=SyntaxWarning)   # e.g. invalid escapes in model code
     try:
         body = ast.parse(src).body
     except SyntaxError:
@@ -76,11 +78,11 @@ def split_tests(text, entry_point, tag):
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             names = [a.name for a in node.names]
             if entry_point in names or getattr(node, "module", "") in ("solution", entry_point):
-                continue                      # імпорт тестованої функції не потрібен
+                continue                      # importing the function under test is not needed
             helpers.append(node)
         elif isinstance(node, ast.FunctionDef):
             if node.name == entry_point:
-                continue                      # модель переписала функцію - ігноруємо
+                continue                      # the model redefined the function - ignore it
             (tests if node.name.startswith("test") else helpers).append(node)
         elif isinstance(node, (ast.Assign, ast.AnnAssign)):
             helpers.append(node)
@@ -89,21 +91,21 @@ def split_tests(text, entry_point, tag):
     result = []
     for i, node in enumerate(tests):
         node.decorator_list = []
-        node.name = f"{node.name}__{tag}_{i}"   # унікальне ім'я тесту
+        node.name = f"{node.name}__{tag}_{i}"   # unique test name
         result.append({"name": node.name, "source": ast.unparse(node), "preamble": preamble})
     return result
 
 
 def suite_text(suite):
-    """Код поточного набору тестів одним текстом (для запиту до моделі)."""
+    """Source of the current test suite as one text (for the model prompt)."""
     preambles = list(dict.fromkeys(t["preamble"] for t in suite if t["preamble"]))
     return "\n\n".join(preambles + [t["source"] for t in suite])
 
 
-# ------------------------------------------------ 2. Запуск тестів
+# ------------------------------------------------ 2. Running tests
 
 def classify(task, tests):
-    """Запускає тести на обох версіях коду й визначає клас кожного."""
+    """Runs the tests on both versions of the code and assigns a class to each test."""
     on_buggy, on_correct = run_matrix([task["buggy_code"], task["correct_code"]], tests)
     for t in tests:
         pass_buggy = on_buggy.get(t["name"], (False, ""))[0]
@@ -120,7 +122,7 @@ def classify(task, tests):
 
 
 def killed_mutants(mutants, tests):
-    """Для кожного мутанта - список тестів, що його вбивають (на ньому падають)."""
+    """For each mutant, the list of tests that kill it (fail on it)."""
     if not mutants or not tests:
         return {m.id: [] for m in mutants}
     results = run_matrix([m.code for m in mutants], tests)
@@ -129,27 +131,27 @@ def killed_mutants(mutants, tests):
 
 
 def fix_like_mutants(task, mutants):
-    """Мутанти, що проходять офіційні тести, тобто поводяться як виправлений код."""
+    """Mutants that pass the official tests, i.e. behave like the fixed code (fix-like mutants)."""
     official = [{"name": "test_official", "preamble": task["test"],
                  "source": f"def test_official():\n    check({task['entry_point']})"}]
     results = run_matrix([m.code for m in mutants], official)
     return {m.id for m, r in zip(mutants, results) if r.get("test_official", (False, ""))[0]}
 
 
-# ------------------------------------------------ 3. Один прогін: функція x умова x повтор
+# ------------------------------------------------ 3. One run: function x condition x repeat
 
 def run_one(task, condition, repeat, llm, args, log):
     rng = random.Random(f"{task['task_id']}|{repeat}")
-    code = task["buggy_code_display"]          # те, що бачить модель
+    code = task["buggy_code_display"]          # what the model sees
     mutants = generate_mutants(task["buggy_code"])
     by_id = {m.id: m for m in mutants}
     fix_like = fix_like_mutants(task, mutants)
 
-    suite = []                                 # тести, що проходять на коді з дефектом
+    suite = []                                 # tests that pass on the buggy code
     test_rows, round_rows = [], []
 
     for rnd in range(args.rounds + 1):
-        # 3.1. Складаємо запит
+        # 3.1. Build the prompt
         shown = []
         if rnd == 0:
             prompt = prompts.initial(code, args.n_initial)
@@ -162,10 +164,10 @@ def run_one(task, condition, repeat, llm, args, log):
             if shown:
                 prompt = prompts.mutation_feedback(code, suite_text(suite),
                                                    [m.to_dict() for m in shown], args.n_new)
-            else:   # умова plain або всі мутанти вже вбиті
+            else:   # plain condition, or all mutants are already killed
                 prompt = prompts.plain_feedback(code, suite_text(suite), args.n_new)
 
-        # 3.2. Запит до моделі
+        # 3.2. Query the model
         answer, usage = llm.chat([{"role": "system", "content": prompts.SYSTEM},
                                   {"role": "user", "content": prompt}])
         log.write(json.dumps({"task_id": task["task_id"], "condition": condition,
@@ -173,10 +175,10 @@ def run_one(task, condition, repeat, llm, args, log):
                               "prompt": prompt, "response": answer, "usage": usage},
                              ensure_ascii=False) + "\n")
 
-        # 3.3. Розбираємо й класифікуємо тести
+        # 3.3. Parse and classify the tests
         new_tests = classify(task, split_tests(answer, task["entry_point"], f"r{rnd}"))
 
-        # 3.4. Яких із показаних мутантів убиває кожен новий тест
+        # 3.4. Which of the shown mutants each new test kills
         passing = [t for t in new_tests if t["cls"] in ("locks", "neutral")]
         kills = {t["name"]: [] for t in new_tests}
         for m_id, killers in killed_mutants(shown, passing).items():
@@ -194,7 +196,7 @@ def run_one(task, condition, repeat, llm, args, log):
                 "source": t["source"],
             })
 
-        # 3.5. Оновлюємо набір і записуємо підсумок раунду
+        # 3.5. Update the suite and record the round summary
         suite += passing
         killed = sum(1 for v in killed_mutants(mutants, suite).values() if v)
         round_rows.append({
@@ -210,10 +212,10 @@ def run_one(task, condition, repeat, llm, args, log):
     return test_rows, round_rows
 
 
-# ------------------------------------------------ 4. Вибір функцій і головний цикл
+# ------------------------------------------------ 4. Task selection and main loop
 
 def pick_tasks(tasks, limit, seed):
-    """Відбирає limit функцій по черзі з кожного типу дефекту (відтворювано, seed)."""
+    """Picks `limit` functions round-robin across bug types (reproducible with `seed`)."""
     if not limit or limit >= len(tasks):
         return tasks
     rng = random.Random(seed)
@@ -230,10 +232,15 @@ def pick_tasks(tasks, limit, seed):
     return picked
 
 
+def model_folder(model):
+    """Folder name for a model: openai/gpt-oss-20b -> gpt-oss-20b, qwen:14b -> qwen-14b."""
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", model.split("/")[-1]).strip("-")
+
+
 def main():
     ap = argparse.ArgumentParser(description="LLM test generation with mutation feedback")
     ap.add_argument("--data", default=os.path.join(HERE, "data", "humanevalfix_python.jsonl"))
-    ap.add_argument("--out", default=os.path.join(HERE, "results"))
+    ap.add_argument("--out", default=None, help="results folder (default: results/<model>)")
     ap.add_argument("--limit", type=int, default=42, help="number of functions (0 = all 164)")
     ap.add_argument("--repeats", type=int, default=1)
     ap.add_argument("--rounds", type=int, default=2, help="feedback rounds after round 0")
@@ -252,7 +259,10 @@ def main():
     done = set(open(path("done.txt"), encoding="utf-8").read().split()) if os.path.exists(path("done.txt")) else set()
 
     llm = LLM(temperature=args.temperature)
+    if args.out is None:
+        args.out = os.path.join(HERE, "results", model_folder(llm.model))
     print(f"Model: {llm.model}")
+    print(f"Results folder: {args.out}")
     print(f"Functions: {len(tasks)}, repeats: {args.repeats}, already done: {len(done)}")
 
     total = len(tasks) * args.repeats * len(CONDITIONS)
@@ -280,7 +290,7 @@ def main():
                     c = {x: sum(1 for t in test_rows if t["cls"] == x) for x in CLASSES}
                     print(f"    tests: {len(test_rows)}  detects={c['detects']}  locks={c['locks']}  "
                           f"neutral={c['neutral']}  broken={c['broken']}")
-    print(f"\nDone. Results saved to {args.out}. Next: python analyze.py --out {args.out}")
+    print(f"\nDone. Results saved to {args.out}. Next: python analysis/analyze.py --out {args.out}")
 
 
 if __name__ == "__main__":

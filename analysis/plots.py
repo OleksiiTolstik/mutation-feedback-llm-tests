@@ -1,13 +1,15 @@
 """
-Графіки для статті (PNG, 300 dpi).
+Full-size figures (PNG, 300 dpi) for one model.
 
-  python plots.py              # читає results/, зберігає results/figures/
+  python analysis/plots.py --out results/gpt-oss-20b    # saves to results/gpt-oss-20b/figures/
 
-Рисунки:
-  fig1_classes.png     - розподіл тестів за класами в раундах 1-2
-  fig2_per_function.png- тести, що закріплюють дефект, для кожної функції: контрольна vs експериментальна
-  fig3_rounds.png      - частка тестів, що закріплюють дефект, і мутаційна оцінка за раундами
-  fig4_bug_types.png   - тести, що закріплюють дефект, за типом дефекту (раунди 1-2)
+Figures:
+  fig1_classes.png      - tests by class in rounds 1-2
+  fig2_per_function.png - defect-locking tests per function: control vs experimental
+  fig3_rounds.png       - share of defect-locking tests and mutation score by round
+  fig4_bug_types.png    - defect-locking tests by bug type (rounds 1-2)
+
+Column-width figures for the IEEE article are made by ieee_plots.py.
 """
 import argparse
 import json
@@ -24,8 +26,8 @@ CLASS_EN = {"detects": "Detects\nthe defect", "locks": "Locks in\nthe defect",
             "neutral": "Neutral", "broken": "Broken"}
 COND_EN = {"plain": "Control (generic request)", "mutation": "Experimental (mutation feedback)"}
 
-# дві категорії: синій і помаранчевий (перевірено на розрізнюваність при дальтонізмі);
-# експериментальна умова додатково заштрихована - для чорно-білого друку
+# two categories: blue and orange (checked for colour-blind distinguishability);
+# the experimental condition is also hatched for black-and-white printing
 COLOR = {"plain": "#2a78d6", "mutation": "#eb6834"}
 HATCH = {"plain": "", "mutation": "///"}
 INK, MUTED, GRID = "#0b0b0b", "#52514e", "#e4e3df"
@@ -160,7 +162,7 @@ def fig_bug_types(tests, out):
 
 def main():
     ap = argparse.ArgumentParser(description="Figures for the article")
-    ap.add_argument("--out", default="results")
+    ap.add_argument("--out", default="results/gpt-oss-20b", help="results folder of one model")
     args = ap.parse_args()
     tests = read_jsonl(os.path.join(args.out, "tests.jsonl"))
     rounds = read_jsonl(os.path.join(args.out, "rounds.jsonl"))

@@ -1,61 +1,76 @@
-# Закріплення дефектів у модульних тестах, згенерованих LLM з мутаційним зворотним зв'язком
+# Defect Lock-in in LLM-Generated Unit Tests with Mutation Feedback
 
-Код, дані та результати експерименту до статті.
+Code, data and results for the article «Закріплення дефектів у модульних тестах, згенерованих LLM з мутаційним зворотним зв'язком» (O. Tolstik, D. Dashenkov).
 
-**Дослідницьке питання:** чи збільшує мутаційний зворотний зв'язок кількість тестів, що закріплюють наявний дефект?
+**Research question:** does mutation feedback increase the number of tests that lock in an existing defect?
 
-**Коротко про результат:** ні. На 42 функціях з HumanEvalFix тести, що закріплюють дефект, з'явилися у 30 функціях з мутаційними підказками і в 29 без них (точний тест Мак-Немара, p = 1,000). Водночас близько третини всіх згенерованих тестів закріплюють дефект незалежно від умови.
+**Short answer:** no. On 42 HumanEvalFix functions (gpt-oss-20b), defect-locking tests appeared for 30 functions with mutation feedback and for 29 without it (exact McNemar test, p = 1.000); their counts were 75 and 85 (Wilcoxon signed-rank test, p = 0.443). At the same time, about one third of all generated tests lock in the defect in both conditions, while the mutation score of the suites reaches about 0.8. An additional run of qwen:14b on all 164 functions also shows no difference between the conditions (p = 1.000 and p = 0.758).
 
-## Як влаштовано експеримент
+## Experiment design
 
-Для кожної функції (версія з дефектом + виправлена версія) проводяться дві умови по три раунди:
+Each function (buggy version + fixed version) is processed in two conditions, three rounds each:
 
-| Раунд | Контрольна умова (`plain`) | Експериментальна умова (`mutation`) |
+| Round | Control (`plain`) | Experimental (`mutation`) |
 |---|---|---|
-| 0 | «Напиши 5 тестів» | «Напиши 5 тестів» (той самий запит) |
-| 1–2 | «Покращ набір, допиши 3 тести» | Список до 5 мутантів, яких тести не виявили, + «допиши 3 тести» |
+| 0 | "Write 5 tests" | "Write 5 tests" (identical prompt) |
+| 1–2 | "Improve the suite, write 3 more tests" | Up to 5 surviving mutants + "write 3 tests that detect them" |
 
-Модель бачить лише код з дефектом. Кожен тест запускається на обох версіях коду й отримує клас:
+The model sees only the buggy code. Only tests that pass on the buggy code are added to the suite. Every generated test is run on both versions and gets a class:
 
-| Клас | Код з дефектом | Виправлений код | Значення |
+| Class | Buggy code | Fixed code | Meaning |
 |---|---|---|---|
-| `detects` | падає | проходить | виявляє дефект |
-| `locks` | проходить | падає | закріплює дефект |
-| `neutral` | проходить | проходить | не стосується дефекту |
-| `broken` | падає | падає | непрацюючий тест |
+| `detects` | fails | passes | detects the defect |
+| `locks` | passes | fails | locks in the defect |
+| `neutral` | passes | passes | unrelated to the defect |
+| `broken` | fails | fails | broken test |
 
-- **Дані:** HumanEvalFix (Python) з [bigcode/humanevalpack](https://huggingface.co/datasets/bigcode/humanevalpack), 42 функції, по 7 з кожного з шести типів дефектів.
-- **Модель:** [openai/gpt-oss-20b](https://huggingface.co/openai/gpt-oss-20b) через API [Groq](https://console.groq.com); температура 0,7, рівень міркування low, до 4000 токенів відповіді.
-- **Мутації:** власний мутатор на основі AST, оператори ROR, AOR, LCR, UOD, CRP.
+- **Data:** HumanEvalFix (Python) from [bigcode/humanevalpack](https://huggingface.co/datasets/bigcode/humanevalpack); 42 functions, 7 for each of the six bug types (seed 42).
+- **Main model:** [openai/gpt-oss-20b](https://huggingface.co/openai/gpt-oss-20b) via the [Groq](https://console.groq.com) API; temperature 0.7, reasoning effort low, up to 4000 response tokens.
+- **Additional model:** qwen:14b run locally via [Ollama](https://ollama.com) on all 164 functions.
+- **Mutants:** custom AST-based mutator with ROR, AOR, LCR, UOD and CRP operators.
+- **Statistics:** paired by function, rounds 1–2 only (round 0 is identical in both conditions); exact McNemar test and Wilcoxon signed-rank test, α = 0.05.
 
-## Структура проєкту
+## Project structure
 
-| Файл / папка | Призначення |
+| File / folder | Purpose |
 |---|---|
-| `experiment.py` | головний скрипт експерименту |
-| `prompts.py` | тексти запитів до моделі |
-| `llm.py` | виклик моделі через OpenAI-сумісний API |
-| `mutator.py` | генератор мутантів |
-| `runner.py`, `runner_child.py` | ізольований запуск тестів з тайм-аутом 2 с на тест |
-| `analyze.py` | статистика й CSV-таблиці |
-| `plots.py` | графіки для статті |
-| `data/` | підготовлений датасет |
-| `results/` | результати експерименту |
-| `article/` | текст статті |
+| `prepare_data.py` | downloads HumanEvalFix and builds `data/humanevalfix_python.jsonl` |
+| `experiment.py` | main experiment script |
+| `run_all.py` | full run with one command (checks, experiment, analysis, plots, archive) |
+| `prompts.py` | prompt texts |
+| `llm.py` | model calls via an OpenAI-compatible API |
+| `mutator.py` | mutant generator |
+| `runner.py`, `runner_child.py` | isolated test execution with a 2 s timeout per test |
+| `analysis/analyze.py` | statistics and CSV tables |
+| `analysis/plots.py` | full-size figures |
+| `analysis/ieee_plots.py` | column-width figures used in the IEEE version of the article |
+| `check_parsing.py` | re-parses model responses without new requests |
+| `data/` | prepared dataset |
+| `results/` | experiment results (see below) |
+| `article/` | article text |
 
-## Результати
+## Results
 
-| Файл | Вміст |
+| Folder | Contents |
 |---|---|
-| `results/tests.jsonl` | кожен тест (920): умова, раунд, клас, убиті мутанти, код |
-| `results/rounds.jsonl` | підсумок кожного раунду: кількості, мутаційна оцінка, показані мутанти, токени |
-| `results/llm_log.jsonl` | усі 252 запити й відповіді моделі |
-| `results/analysis/*.csv` | таблиці для статті |
-| `results/figures/*.png` | графіки |
+| `results/gpt-oss-20b/` | main experiment: 42 functions, 252 requests, 920 tests |
+| `results/qwen-14b/` | additional run: 164 functions, 984 requests, 2113 tests |
+| `results/figures_ieee/` | figures for the article |
 
-## Як відтворити
+Each model folder contains:
 
-Потрібен Python 3.10+.
+| File | Contents |
+|---|---|
+| `tests.jsonl` | every test: condition, round, class, killed mutants, code |
+| `rounds.jsonl` | per-round summary: counts, mutation score, shown mutants, tokens |
+| `llm_log.jsonl` | all prompts and model responses |
+| `done.txt` | completed (function, condition) pairs |
+| `analysis/*.csv` | tables for the article |
+| `figures/*.png` | full-size figures (gpt-oss-20b only) |
+
+## Reproduction
+
+Python 3.10+ is required. The prepared dataset is included in `data/`; to rebuild it, run `python prepare_data.py`.
 
 ```
 python -m venv .venv
@@ -63,29 +78,54 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-Створіть ключ API на https://console.groq.com (розділ API Keys) і файл `.env`:
+### One-command run (recommended)
+
+For a local model in Ollama:
 
 ```
-LLM_API_KEY=ваш_ключ
+python run_all.py --model qwen2.5-coder:14b              # all 164 functions
+python run_all.py --model qwen2.5-coder:14b --limit 42   # 42 functions, as in the article
+```
+
+For another OpenAI-compatible server:
+
+```
+python run_all.py --model <model> --base-url <url>/v1 --api-key <key>
+```
+
+The script checks the environment and the model, runs the experiment (resuming automatically after failures), runs the analysis and plots, saves everything to `results/<model>/` and creates `results/<model>.zip`. If the run is interrupted, run the same command again: completed steps are skipped.
+
+### Manual run (Groq)
+
+Create an API key at https://console.groq.com (API Keys) and a `.env` file. Never commit or share this file: it contains your API key.
+
+```
+LLM_API_KEY=your_key
 LLM_BASE_URL=https://api.groq.com/openai/v1
 LLM_MODEL=openai/gpt-oss-20b
 LLM_REASONING_EFFORT=low
 LLM_MAX_TOKENS=4000
 ```
 
-Запуск на всьому датасеті (164 функції, 984 запити до моделі). Для кожної моделі варто вказувати окрему папку результатів:
+Results go to `results/<model>/` by default (e.g. `results/gpt-oss-20b/`), so each model gets its own folder:
 
 ```
-python experiment.py --limit 0 --out results_<модель>
-python analyze.py --out results_<модель>
-python plots.py --out results_<модель>
+python experiment.py --limit 42     # as in the article; --limit 0 = all 164 functions
+python analysis/analyze.py --out results/<model>
+python analysis/plots.py --out results/<model>
 ```
 
-Якщо запуск обірвався (наприклад, через ліміт API), запустіть ту саму команду ще раз: виконані кроки пропускаються.
+Article figures:
 
-### Локальна модель через Ollama
+```
+python analysis/ieee_plots.py results/gpt-oss-20b results/qwen-14b results/figures_ieee
+```
 
-Код працює з будь-яким OpenAI-сумісним API, зокрема з [Ollama](https://ollama.com). Змінні середовища мають пріоритет над `.env`, тож сам файл змінювати не потрібно. Приклад для PowerShell:
+`experiment.py` options: `--limit` (number of functions, 0 = all 164), `--repeats`, `--rounds`, `--n-initial`, `--n-new`, `--max-mutants`, `--seed`, `--temperature`, `--out`.
+
+### Local model via Ollama (manual)
+
+Environment variables take priority over `.env`, so the file does not need to be changed. PowerShell example:
 
 ```
 ollama pull qwen2.5-coder:14b
@@ -93,16 +133,13 @@ $env:LLM_BASE_URL="http://localhost:11434/v1"
 $env:LLM_API_KEY="ollama"
 $env:LLM_MODEL="qwen2.5-coder:14b"
 $env:LLM_REASONING_EFFORT="none"
-python experiment.py --limit 0 --out results_qwen2.5-coder-14b
+python experiment.py --limit 0     # results go to results/qwen2.5-coder-14b/
 ```
 
-Для генерації тестів краще брати моделі, навчені на коді (наприклад, `qwen2.5-coder`). Загальні моделі старших поколінь часто роблять синтаксичні помилки в тестах.
+Tips:
+- prompts include the current test suite and can be long, so increase the Ollama context (e.g. to 8192 tokens), otherwise responses may be cut off;
+- the script waits up to 600 s for one response; increase it with `LLM_TIMEOUT` on slow hardware;
+- failed or interrupted requests are retried automatically (up to 8 attempts);
+- code-trained models (e.g. `qwen2.5-coder`) are better suited for test generation; older general-purpose models often produce syntax errors in tests.
 
-Поради для локального запуску:
-- запити містять поточний набір тестів і бувають довгими, тому варто збільшити контекст Ollama (наприклад, до 8192 токенів), інакше відповіді можуть обриватися;
-- скрипт чекає одну відповідь до 600 с; для повільного обладнання це значення можна збільшити змінною `LLM_TIMEOUT`;
-- якщо відповідь не прийшла або обірвалася, запит повторюється автоматично (до 8 спроб).
-
-Перевірити, скільки тестів вдалося витягти з відповідей моделі, можна без нових запитів: `python check_parsing.py results_<модель>`.
-
-Параметри `experiment.py`: `--limit` (кількість функцій, 0 = всі 164), `--repeats`, `--rounds`, `--n-initial`, `--n-new`, `--max-mutants`, `--seed`, `--temperature`, `--out`.
+To check how many tests were extracted from the responses without new requests: `python check_parsing.py results/<model>`.

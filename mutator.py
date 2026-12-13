@@ -1,12 +1,12 @@
 """
-Генератор мутантів на основі AST з фіксацією типу мутації.
+AST-based mutant generator that records the mutation operator of each mutant.
 
-Оператори (типові набори mutmut / PIT):
-  ROR - заміна оператора порівняння (<, <=, >, >=, ==, !=, in, is)
-  AOR - заміна арифметичного оператора (+, -, *, /, //, %, **)
-  LCR - заміна логічного оператора (and <-> or)
-  UOD - видалення унарного оператора (not x -> x, -x -> x)
-  CRP - заміна константи (n -> n+1, n -> n-1, True <-> False)
+Operators (typical sets of mutmut / PIT):
+  ROR - relational operator replacement (<, <=, >, >=, ==, !=, in, is)
+  AOR - arithmetic operator replacement (+, -, *, /, //, %, **)
+  LCR - logical connector replacement (and <-> or)
+  UOD - unary operator deletion (not x -> x, -x -> x)
+  CRP - constant replacement (n -> n+1, n -> n-1, True <-> False)
 """
 import ast
 import copy
@@ -40,11 +40,11 @@ LCR_MAP = {ast.And: [ast.Or], ast.Or: [ast.And]}
 class Mutant:
     id: str
     operator: str      # ROR / AOR / LCR / UOD / CRP
-    line: int          # номер рядка
-    source_line: str   # рядок вихідного коду, де внесено зміну
-    before: str        # фрагмент до зміни
-    after: str         # фрагмент після зміни
-    code: str          # повний код мутанта
+    line: int          # line number
+    source_line: str   # source line where the change was made
+    before: str        # fragment before the change
+    after: str         # fragment after the change
+    code: str          # full code of the mutant
 
     def to_dict(self):
         d = asdict(self)
@@ -53,7 +53,7 @@ class Mutant:
 
 
 def _sites(tree):
-    """Перелічує всі можливі точки мутації: (вузол, оператор, індекс варіанта)."""
+    """Lists all mutation sites: (node, operator, variant)."""
     sites = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Compare):
@@ -111,7 +111,7 @@ class _Apply(ast.NodeTransformer):
 
 
 def generate_mutants(code: str, prefix: str = "m"):
-    """Повертає список унікальних мутантів для заданого коду."""
+    """Returns the list of unique mutants for the given code."""
     base_tree = ast.parse(code)
     original_norm = ast.unparse(base_tree)
     src_lines = code.splitlines()

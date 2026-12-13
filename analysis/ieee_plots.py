@@ -1,7 +1,13 @@
 """Column-width (3.5 in) figures for the IEEE version of the article.
 
 Usage:
-    python ieee_plots.py results/gpt-oss-20b results/qwen-14b results/figures_ieee
+    python analysis/ieee_plots.py results/gpt-oss-20b results/qwen-14b results/figures_ieee
+
+Figures (as numbered in the article):
+  fig_per_function.png - Fig. 1, defect-locking tests per function (gpt-oss-20b)
+  fig1_rounds.png      - Fig. 2, share of defect-locking tests and mutation score by round
+  fig2_bug_types.png   - Fig. 4, defect-locking tests by bug type
+  fig3_models.png      - Fig. 5, test classes for both models
 """
 import json, os, sys
 from collections import Counter
@@ -10,6 +16,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib import font_manager
 
+if len(sys.argv) != 4:
+    sys.exit("Usage: python analysis/ieee_plots.py <gpt-oss results> <qwen results> <output folder>")
 GPT, QWEN, OUT = sys.argv[1], sys.argv[2], sys.argv[3]
 os.makedirs(OUT, exist_ok=True)
 COLOR = {"plain": "#2a78d6", "mutation": "#eb6834"}

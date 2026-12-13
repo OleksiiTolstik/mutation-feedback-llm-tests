@@ -1,11 +1,11 @@
 """
-Перевірка розбору відповідей моделі: старий спосіб проти нового.
+Checks how model responses are parsed: the old parser versus the new one.
 
-Бере вже збережені відповіді моделі (llm_log.jsonl) і рахує, скільки тестів
-з них витягує старий розбір (одна синтаксична помилка = відкидається вся відповідь)
-і новий (відкидається лише зламана частина). Запитів до моделі не робить.
+Reads the saved model responses (llm_log.jsonl) and counts how many tests are
+extracted by the old parser (one syntax error drops the whole response) and by
+the new one (only the broken chunk is dropped). Makes no model requests.
 
-  python check_parsing.py results_qwen14b
+  python check_parsing.py results/qwen-14b
 """
 import ast
 import json
@@ -19,7 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def old_split_tests(text, entry_point, tag):
-    """Старий розбір: якщо весь блок не розбирається, тестів немає."""
+    """Old parser: if the whole block does not parse, there are no tests."""
     blocks = re.findall(r"```(?:python|py)?\s*\n(.*?)```", text, re.S)
     src = "\n\n".join(blocks) if blocks else text
     try:
@@ -30,7 +30,7 @@ def old_split_tests(text, entry_point, tag):
 
 
 def main():
-    out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "results")
+    out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "results", "gpt-oss-20b")
     data = os.path.join(HERE, "data", "humanevalfix_python.jsonl")
     entry = {}
     if os.path.exists(data):
@@ -44,7 +44,7 @@ def main():
     example = None
     for rec in log:
         ep = entry.get(rec["task_id"])
-        if ep is None:   # без датасету: назва функції - останній def у коді запиту
+        if ep is None:   # no dataset: the function name is the last def in the prompt code
             names = re.findall(r"^def (\w+)\(", rec["prompt"].split("```python", 1)[-1].split("```", 1)[0], re.M)
             ep = names[-1] if names else ""
         old = old_split_tests(rec["response"], ep, "r")

@@ -1,15 +1,15 @@
 """
-Повний запуск експерименту однією командою: перевірка середовища й моделі,
-експеримент (з автоматичним продовженням після збоїв), перевірка повноти,
-аналіз, графіки та архів результатів.
+Full experiment run with one command: environment and model checks,
+the experiment (resumed automatically after failures), completeness check,
+analysis, figures and a results archive.
 
-Приклади:
-  python run_all.py --model qwen2.5-coder:14b                  # Ollama на цьому комп'ютері, усі 164 функції
-  python run_all.py --model qwen2.5-coder:14b --limit 42       # лише 42 функції, як у статті
+Examples:
+  python run_all.py --model qwen2.5-coder:14b                  # local Ollama, all 164 functions
+  python run_all.py --model qwen2.5-coder:14b --limit 42       # 42 functions, as in the article
   python run_all.py --model my-model --base-url http://server:8000/v1 --api-key KEY
 
-Після завершення надішліть файл results_<модель>.zip, який з'явиться поруч зі скриптом.
-Якщо запуск перервали, повторіть ту саму команду: виконане не повторюється.
+Results go to results/<model>/ and are archived to results/<model>.zip.
+If the run is interrupted, run the same command again: completed work is not repeated.
 """
 import argparse
 import json
@@ -58,10 +58,11 @@ def count_lines(path):
 
 
 def safe_name(model):
-    return re.sub(r"[^A-Za-z0-9._-]+", "-", model).strip("-")
+    """Same folder naming as experiment.py: openai/gpt-oss-20b -> gpt-oss-20b, qwen:14b -> qwen-14b."""
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", model.split("/")[-1]).strip("-")
 
 
-# ------------------------------------------------ кроки
+# ------------------------------------------------ steps
 
 def check_environment():
     if sys.version_info < (3, 10):
@@ -86,7 +87,7 @@ def check_environment():
 
 
 def check_model(args, env):
-    # 1. Сервер відповідає і модель є в списку
+    # 1. The server responds and the model is listed
     try:
         listing = http_json(args.base_url.rstrip("/") + "/models", env.get("LLM_API_KEY"))
         ids = [m.get("id") for m in listing.get("data", [])]
@@ -100,7 +101,7 @@ def check_model(args, env):
         fail(f"server {args.base_url} is not reachable: {e}\n"
              "Check that the model server (e.g. Ollama) is running.")
 
-    # 2. Пробний запит тим самим кодом, що й в експерименті
+    # 2. A test request with the same client code as in the experiment
     os.environ.update(env)
     sys.path.insert(0, HERE)
     from llm import LLM
@@ -109,7 +110,7 @@ def check_model(args, env):
     text, _ = llm.chat([{"role": "user", "content": "Reply with the single word OK."}])
     print(f"Test request OK in {time.time() - start:.1f} s (answer: {text.strip()[:40]!r})")
 
-    # 3. Контекст Ollama: із малим контекстом довгі запити обрізаються
+    # 3. Ollama context: with a small context long prompts are truncated
     if is_local_ollama(args.base_url):
         p = urllib.parse.urlparse(args.base_url)
         try:
@@ -197,7 +198,7 @@ def main():
                     help="OpenAI-compatible API address (default: local Ollama)")
     ap.add_argument("--api-key", default=None, help="API key (not needed for local Ollama)")
     ap.add_argument("--limit", type=int, default=0, help="number of functions (0 = all 164)")
-    ap.add_argument("--out", default=None, help="results folder (default: results_<model>)")
+    ap.add_argument("--out", default=None, help="results folder (default: results/<model>)")
     ap.add_argument("--reasoning-effort", default="none",
                     help="low/medium/high for reasoning models, none for others (default)")
     ap.add_argument("--timeout", type=int, default=600, help="seconds to wait for one answer")
@@ -208,13 +209,13 @@ def main():
     ap.add_argument("--ignore-context", action="store_true", help="do not stop on a small Ollama context")
     args = ap.parse_args()
 
-    out = os.path.abspath(args.out or os.path.join(HERE, "results_" + safe_name(args.model)))
+    out = os.path.abspath(args.out or os.path.join(HERE, "results", safe_name(args.model)))
     env = {"LLM_BASE_URL": args.base_url, "LLM_MODEL": args.model,
            "LLM_REASONING_EFFORT": args.reasoning_effort, "LLM_TIMEOUT": str(args.timeout)}
     if args.api_key:
         env["LLM_API_KEY"] = args.api_key
     elif is_local_ollama(args.base_url):
-        env["LLM_API_KEY"] = "ollama"          # Ollama ключа не потребує, але поле має бути непорожнім
+        env["LLM_API_KEY"] = "ollama"          # Ollama needs no key, but the field must not be empty
 
     total = 6
     step(1, total, "Environment")
@@ -230,7 +231,7 @@ def main():
     os.makedirs(out, exist_ok=True)
     info_path = os.path.join(out, "run_info.json")
     started = None
-    if os.path.exists(info_path):                 # при повторному запуску зберігаємо час першого
+    if os.path.exists(info_path):                 # on a rerun keep the time of the first start
         try:
             started = json.load(open(info_path, encoding="utf-8")).get("started")
         except ValueError:
@@ -249,7 +250,8 @@ def main():
 
     step(5, total, "Analysis and figures")
     report = [summary, run_capture("check_parsing.py", out),
-              run_capture("analyze.py", out), run_capture("plots.py", out)]
+              run_capture(os.path.join("analysis", "analyze.py"), out),
+              run_capture(os.path.join("analysis", "plots.py"), out)]
     with open(os.path.join(out, "summary.txt"), "w", encoding="utf-8") as f:
         f.write("\n\n".join(report))
 

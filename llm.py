@@ -1,11 +1,14 @@
 """
-Налаштування беруться зі змінних середовища або файлу .env поруч зі скриптом:
-  LLM_API_KEY   - ключ API
-  LLM_BASE_URL  - напр. https://api.groq.com/openai/v1
-  LLM_MODEL     - напр. openai/gpt-oss-20b
-  LLM_REASONING_EFFORT - (необов'язково) low / medium / high для моделей з міркуваннями
-  LLM_MAX_TOKENS       - (необов'язково) ліміт токенів відповіді, за замовчуванням 4000
-  LLM_TIMEOUT          - (необов'язково) скільки секунд чекати відповідь, за замовчуванням 600
+Model client for any OpenAI-compatible API.
+
+Settings come from environment variables or from a .env file next to this script
+(environment variables take priority):
+  LLM_API_KEY          - API key
+  LLM_BASE_URL         - e.g. https://api.groq.com/openai/v1
+  LLM_MODEL            - e.g. openai/gpt-oss-20b
+  LLM_REASONING_EFFORT - (optional) low / medium / high for reasoning models; none to omit
+  LLM_MAX_TOKENS       - (optional) response token limit, default 4000
+  LLM_TIMEOUT          - (optional) seconds to wait for one response, default 600
 """
 import http.client
 import json
@@ -36,18 +39,18 @@ class LLM:
         self.model = os.environ.get("LLM_MODEL", "openai/gpt-oss-20b")
         self.reasoning_effort = os.environ.get("LLM_REASONING_EFFORT", "").strip()
         if self.reasoning_effort.lower() in ("none", "off", "0"):
-            self.reasoning_effort = ""    # для моделей без міркувань параметр не надсилається
+            self.reasoning_effort = ""    # the parameter is not sent for non-reasoning models
         self.temperature = temperature
         self.max_tokens = max_tokens or int(os.environ.get("LLM_MAX_TOKENS", "4000"))
         self.min_interval = min_interval
-        # скільки секунд чекати одну відповідь; локальним моделям може знадобитися кілька хвилин
+        # seconds to wait for one response; local models may need several minutes
         self.timeout = float(os.environ.get("LLM_TIMEOUT", "600"))
         self._last = 0.0
         if not self.key:
-            raise SystemExit("LLM_API_KEY is not set (see README, step 4).")
+            raise SystemExit("LLM_API_KEY is not set (see README, section Reproduction).")
 
     def chat(self, messages):
-        """Повертає (текст відповіді, usage dict)."""
+        """Returns (response text, usage dict)."""
         payload = {
             "model": self.model,
             "messages": messages,
@@ -76,7 +79,7 @@ class LLM:
                 if not text.strip() and choice.get("finish_reason") == "length":
                     print("  [warning] response truncated by token limit; increase LLM_MAX_TOKENS")
                 usage = dict(data.get("usage") or {})
-                # чому відповідь закінчилася: stop - модель зупинилася сама, length - обрізано лімітом
+                # why the response ended: stop - the model stopped by itself, length - cut by the token limit
                 usage["finish_reason"] = choice.get("finish_reason")
                 return text, usage
             except urllib.error.HTTPError as e:
@@ -90,7 +93,7 @@ class LLM:
                     continue
                 raise SystemExit(f"API error {e.code}: {detail}")
             except (OSError, http.client.HTTPException, ValueError) as e:
-                # мережа, тайм-аут, обірвана або пошкоджена відповідь сервера
+                # network error, timeout, interrupted or corrupted server response
                 delay = min(5 * 2 ** attempt, 120)
                 print(f"  [network: {getattr(e, 'reason', e) or type(e).__name__}] retrying in {delay} s")
                 time.sleep(delay)

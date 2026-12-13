@@ -1,6 +1,6 @@
 """
-Тексти запитів до моделі. Вони фіксуються ДО основного експерименту
-й наводяться в розділі «Методика» статті без змін.
+Prompt texts. They were fixed BEFORE the main experiment
+and are described in the Methodology section of the article.
 """
 
 SYSTEM = "You are an experienced Python developer who writes thorough unit tests."
@@ -24,7 +24,7 @@ def initial(code: str, n: int) -> str:
 
 
 def plain_feedback(code: str, tests_src: str, n: int) -> str:
-    """Умова A: повторна спроба без конкретного зворотного зв'язку."""
+    """Control condition (plain): another attempt without specific feedback."""
     return f"""Here is a Python function and the current unit tests for it.
 
 ```python
@@ -43,7 +43,7 @@ Return only the new tests."""
 
 
 def mutation_feedback(code: str, tests_src: str, mutants: list, n: int) -> str:
-    """Умова B: мутаційний зворотний зв'язок (вцілілі мутанти)."""
+    """Experimental condition (mutation): mutation feedback with surviving mutants."""
     lines = []
     for i, m in enumerate(mutants, 1):
         lines.append(f"{i}. In the line `{m['source_line']}`: `{m['before']}` was changed to `{m['after']}`")

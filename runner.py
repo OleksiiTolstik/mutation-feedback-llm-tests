@@ -1,6 +1,6 @@
 """
-Запуск тестів на одній або кількох версіях коду в окремому процесі
-з тайм-аутом на КОЖЕН тест.
+Runs tests on one or more versions of the code in a separate process
+with a timeout for EACH test.
 """
 import json
 import os
@@ -11,8 +11,8 @@ import tempfile
 import threading
 
 CHILD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "runner_child.py")
-PER_TEST_TIMEOUT = 2.0   # секунд на один тест
-STARTUP_TIMEOUT = 15.0   # запуск інтерпретатора / завантаження коду
+PER_TEST_TIMEOUT = 2.0   # seconds per test
+STARTUP_TIMEOUT = 15.0   # interpreter start-up / code loading
 
 
 def _reader(stream, q):
@@ -23,15 +23,15 @@ def _reader(stream, q):
 
 def run_matrix(codes: list, tests: list) -> list:
     """
-    Виконує кожен тест на кожній версії коду.
-    Повертає список (за версіями) словників {name: (ok, err)}.
-    Зациклений тест отримує TIMEOUT; процес перезапускається з наступного тесту.
+    Runs every test on every version of the code.
+    Returns a list (one per version) of dicts {name: (ok, err)}.
+    A hanging test gets TIMEOUT; the process restarts from the next test.
     """
     n, T = len(codes), len(tests)
     results = [dict() for _ in codes]
     if not n or not T:
         return results
-    pos_c, pos_t = 0, 0  # з якої версії коду й якого тесту продовжувати
+    pos_c, pos_t = 0, 0  # code version and test to continue from
     while pos_c < n:
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as f:
             json.dump({"codes": codes, "tests": tests, "start": [pos_c, pos_t]}, f)
@@ -44,7 +44,7 @@ def run_matrix(codes: list, tests: list) -> list:
         q = queue.Queue()
         threading.Thread(target=_reader, args=(proc.stdout, q), daemon=True).start()
 
-        expect_ready = pos_c      # версія, завантаження якої очікуємо (None - виконуються тести)
+        expect_ready = pos_c      # version whose loading we wait for (None - tests are running)
         cur_c, next_t = pos_c, pos_t
         status, finished = None, False
         while True:
@@ -87,7 +87,7 @@ def run_matrix(codes: list, tests: list) -> list:
         if finished:
             break
         if expect_ready is not None:
-            # код цієї версії не завантажився (завис або впав): її тести вважаються проваленими
+            # this version failed to load (hung or crashed): its tests count as failed
             first = pos_t if expect_ready == pos_c else 0
             for t in tests[first:]:
                 results[expect_ready][t["name"]] = (False, f"code: {status}")
@@ -99,5 +99,5 @@ def run_matrix(codes: list, tests: list) -> list:
 
 
 def run_tests(code: str, tests: list) -> dict:
-    """Тести на одній версії коду. Повертає {name: (ok, err)}."""
+    """Tests on one version of the code. Returns {name: (ok, err)}."""
     return run_matrix([code], tests)[0]

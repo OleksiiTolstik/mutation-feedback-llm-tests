@@ -1,17 +1,17 @@
 """
-Аналіз результатів експерименту.
+Analysis of the experiment results.
 
-  python analyze.py
+  python analysis/analyze.py --out results/gpt-oss-20b
 
-Друкує зведення (англійською) і зберігає CSV-таблиці в results/analysis/.
+Prints a summary and saves CSV tables to <out>/analysis/.
 
-Розділи:
-  1. Усі тести за класами
-  2. Лише тести раундів зворотного зв'язку (раунди 1-2)
-  3. Парне порівняння умов на рівні функцій (ОСНОВНИЙ результат) + статистика
-  4. Типи мутацій
-  5. Типи дефектів
-  6. Мутаційна оцінка та витрати токенів
+Sections:
+  1. All tests by class
+  2. Tests from feedback rounds only (rounds 1-2)
+  3. Paired comparison of conditions per function (MAIN result) + statistics
+  4. Mutation operators
+  5. Bug types
+  6. Mutation score and token cost
 """
 import argparse
 import csv
@@ -24,7 +24,7 @@ CLASSES = ("detects", "locks", "neutral", "broken")
 CONDITIONS = ("plain", "mutation")
 
 
-# ------------------------------------------------ Допоміжне
+# ------------------------------------------------ Helpers
 
 def read_jsonl(path):
     if not os.path.exists(path):
@@ -39,11 +39,11 @@ def save_csv(path, header, rows):
         writer.writerows(rows)
 
 
-# ------------------------------------------------ Статистичні тести
+# ------------------------------------------------ Statistical tests
 
 def mcnemar_exact(b, c):
-    """Точний двосторонній тест Мак-Немара.
-    b - пари, де ознака є лише в mutation; c - лише в plain."""
+    """Exact two-sided McNemar test.
+    b - pairs where the property holds only in mutation; c - only in plain."""
     n = b + c
     if n == 0:
         return 1.0
@@ -52,8 +52,8 @@ def mcnemar_exact(b, c):
 
 
 def wilcoxon(diffs):
-    """Двосторонній знаково-ранговий критерій Вілкоксона (нормальне наближення).
-    Повертає (z, p, кількість ненульових різниць)."""
+    """Two-sided Wilcoxon signed-rank test (normal approximation).
+    Returns (z, p, number of non-zero differences)."""
     d = [x for x in diffs if x != 0]
     n = len(d)
     if n == 0:
@@ -61,7 +61,7 @@ def wilcoxon(diffs):
     order = sorted(range(n), key=lambda i: abs(d[i]))
     ranks = [0.0] * n
     i = 0
-    while i < n:                              # однаковим значенням - середній ранг
+    while i < n:                              # ties get the average rank
         j = i
         while j + 1 < n and abs(d[order[j + 1]]) == abs(d[order[i]]):
             j += 1
@@ -75,7 +75,7 @@ def wilcoxon(diffs):
     return z, math.erfc(abs(z) / math.sqrt(2)), n
 
 
-# ------------------------------------------------ Розділи аналізу
+# ------------------------------------------------ Analysis sections
 
 def class_table(tests, title, csv_path):
     print(f"\n=== {title} ===")
@@ -91,11 +91,11 @@ def class_table(tests, title, csv_path):
 
 
 def paired_comparison(tests, rounds, title, csv_path, min_round):
-    """Порівняння plain і mutation для однієї й тієї самої функції."""
+    """Compares plain and mutation for the same function."""
     print(f"\n=== {title} ===")
-    # pairs[(функція, повтор)][умова] = {"locks": .., "detects": ..}
+    # pairs[(function, repeat)][condition] = {"locks": .., "detects": ..}
     pairs = defaultdict(lambda: {c: {"locks": 0, "detects": 0} for c in CONDITIONS})
-    for r in rounds:                          # функції без тестів теж враховуються (з нулями)
+    for r in rounds:                          # functions without tests are counted too (with zeros)
         pairs[(r["task_id"], r["repeat"])]
     for t in tests:
         pair = pairs[(t["task_id"], t["repeat"])]
@@ -180,7 +180,7 @@ def score_and_cost(rounds):
 
 def main():
     ap = argparse.ArgumentParser(description="Analyse experiment results")
-    ap.add_argument("--out", default="results")
+    ap.add_argument("--out", default="results/gpt-oss-20b", help="results folder of one model")
     args = ap.parse_args()
 
     tests = read_jsonl(os.path.join(args.out, "tests.jsonl"))
