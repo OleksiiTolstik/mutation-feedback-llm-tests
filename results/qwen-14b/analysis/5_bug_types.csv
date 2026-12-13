@@ -1,0 +1,7 @@
+﻿bug_type;plain_rounds_1_2;mutation_rounds_1_2;plain_all_rounds;mutation_all_rounds
+excess logic;9;3;12;5
+function misuse;8;5;14;7
+missing logic;7;7;15;14
+operator misuse;8;17;17;24
+value misuse;13;16;31;27
+variable misuse;9;4;16;10

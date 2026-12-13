@@ -1,0 +1,3 @@
+﻿condition;total;detects;locks;neutral;broken;locks_%
+plain;551;100;54;95;302;9.8
+mutation;597;78;52;121;346;8.7
